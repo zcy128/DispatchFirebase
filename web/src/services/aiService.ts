@@ -1,5 +1,12 @@
 import { apiRequest } from './api';
-import { AIChatRequest, AIChatResponse, AICopilotStatus, AITestResult, MCPTokenResponse } from '../types/ai';
+import {
+  AIChatRequest,
+  AIChatResponse,
+  AICopilotStatus,
+  AITestResult,
+  AssistantVoiceResponse,
+  MCPTokenResponse,
+} from '../types/ai';
 
 export const aiService = {
   /**
@@ -44,12 +51,19 @@ export const aiService = {
   },
 
   /**
-   * Issue a signed Personal Access Token (dsp_mcp_...) for external MCP clients (Cursor, Gemini, Codex)
+   * Issue a signed Personal Access Token (dsp_mcp_...) for external MCP clients and voice assistants
    */
   async generateMCPToken(ttlDays = 30): Promise<MCPTokenResponse> {
     return await apiRequest<MCPTokenResponse>('/api/auth/mcp-token', {
       method: 'POST',
       body: JSON.stringify({ ttlDays }),
     });
+  },
+
+  /**
+   * Preview today's permission-scoped voice summary (same response spoken by Siri / Android shortcuts)
+   */
+  async getTodayShiftsVoiceSummary(lang: 'en' | 'fr' = 'en'): Promise<AssistantVoiceResponse> {
+    return await apiRequest<AssistantVoiceResponse>(`/api/assistant/shifts/today?lang=${lang}`);
   },
 };

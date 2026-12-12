@@ -70,6 +70,11 @@ export interface TimeOffRequest {
   coverageDriverName?: string;
   coverageDriverId?: string;
   temporaryAssignmentId?: string;
+  aiJudgment?: LeavePolicyJudgment;
+  proofRequired?: boolean;
+  proofAttachmentUrl?: string;
+  proofStatus?: 'not_required' | 'pending_upload' | 'uploaded' | 'overdue' | 'waived' | string;
+  proofDeadline?: string;
   createdAt: string;
   updatedAt: string;
   isArchivedToBigQuery?: boolean;
@@ -116,6 +121,46 @@ export interface TimeOffNotificationSettings {
   notifyOnApprovalSms: boolean;
   notifyOnRejectionEmail: boolean;
   notifyOnRejectionSms: boolean;
+}
+
+export interface LeavePolicy {
+  id: string;
+  policyName: string;
+  startDate: string;
+  endDate: string;
+  applyToRole: 'ALL' | 'FixedRouteDriver' | 'SpareDriver' | 'Attendant' | 'Office' | string;
+  rulePrompt: string;
+  actionOnDefault: 'BLOCK_OR_ESCALATE' | 'ESCALATE_ONLY' | string;
+  requireProof: boolean;
+  priority: number;
+  enabled: boolean;
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
+export interface LeavePolicyAuditLog {
+  id: string;
+  policyId: string;
+  policyName?: string;
+  action: 'create' | 'update' | 'delete' | string;
+  actorId?: string;
+  actorName?: string;
+  snapshot?: LeavePolicy;
+  timestamp: string;
+}
+
+export interface LeavePolicyJudgment {
+  policyTriggered: boolean;
+  matchedPolicyId?: string;
+  matchedPolicyName?: string;
+  isExceptionGranted: boolean;
+  exceptionCategory: 'jury_duty' | 'medical_appointment' | 'emergency' | 'bereavement' | 'none' | 'unclear' | string;
+  requiresProofDocument: boolean;
+  confidence: number;
+  reasoning: string;
+  recommendedAction: 'PROCEED_WITH_COVER_SEARCH' | 'ESCALATE_TO_HUMAN' | 'SOFT_REJECT_DRAFT' | string;
+  evaluatedByEngine?: string;
+  evaluatedAt?: string;
 }
 
 export const DEFAULT_TIMEOFF_NOTIFICATION_SETTINGS: TimeOffNotificationSettings = {

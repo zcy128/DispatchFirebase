@@ -12,6 +12,7 @@ import { AdminAccountSection } from '../components/settings/AdminAccountSection'
 import { PlatformInfoSections } from '../components/settings/PlatformInfoSections';
 import { AiCopilotSection } from '../components/settings/AiCopilotSection';
 import { McpSettingsSection } from '../components/settings/McpSettingsSection';
+import { VoiceAssistantSection } from '../components/settings/VoiceAssistantSection';
 
 const SimulationSettingsSection = React.lazy(() =>
   import('../components/settings/SimulationSettingsSection').then((module) => ({
@@ -46,6 +47,7 @@ export const SettingsView = memo(function SettingsView() {
       <AdminAccountSection />
       <PlatformInfoSections />
       <AiCopilotSection />
+      <VoiceAssistantSection />
       <McpSettingsSection />
 
       <p className="pt-2 pb-6 text-center text-[11px] font-mono text-slate-500">

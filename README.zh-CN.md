@@ -290,6 +290,9 @@ flowchart TD
 - **移动端轻量独立 PWA 模式**：
   - 支持通过浏览器直接安装为桌面/手机 App；
   - 访问 `/?mode=ai` 可直接进入全屏纯净版 AI 助手，在手机上如同随身对讲助理般随时随地语音调度。
+- **iOS Siri 快捷指令与 Android 语音助手**：
+  - 提供专用 `/api/assistant/shifts/today`（零 AI 消耗极速直查）与 `/api/assistant/chat` 接口，使用在 **系统设置 → Voice Assistant** 一键生成的个人访问令牌鉴权。
+  - 严格基于角色隔离数据范围：调度与办公人员播报全车队班次汇总，司机与随车员仅播报本人名下的今日班次。
 
 ### 10. Model Context Protocol (MCP) 模型上下文协议集成
 - **原生支持 Anthropic MCP 标准**：内置标准化 MCP Server（支持本地 Stdio 独立可执行程序 `cmd/mcp` 以及标准 HTTP MCP 端点 `/api/mcp`）。
@@ -471,6 +474,8 @@ flutter build web --dart-define=API_BASE_URL=https://your-api-domain.com
   - Firestore 热存储与 BigQuery 冷存储的双引擎无感知智能路由与兜底机制。
 - 🤖 **[本地 AI 模型配置向导 (Ollama + Qwen 3.5 2B)](docs/local-ai-ollama-setup-guide.md#简体中文)**（[English](docs/local-ai-ollama-setup-guide.md#english) | [Français](docs/local-ai-ollama-setup-guide.md#français)）：
   - 面向 Linux / Oracle Cloud 免费 ARM 虚拟机的完整安装教程（`zstd`、Ollama、`qwen3.5:2b` 关闭思考模式 `think: false`）、本地开发 SSH 端口转发隧道以及 **系统设置 → Test AI Connection** 一键连通性测试说明。
+- 🎙️ **[语音助手接入指南（iOS Siri & Android）](docs/voice-assistant-setup-guide.zh-CN.md)**（[English](docs/voice-assistant-setup-guide.md) | [Français](docs/voice-assistant-setup-guide.fr.md)）：
+  - 介绍如何通过 **系统设置 → Voice Assistant** 生成个人访问令牌，并在 iOS Siri 快捷指令与 Android HTTP Shortcuts / MacroDroid 中免提查询今日班次（含严格的 RBAC 权限隔离）。
 - 📄 **[车队运营与调度手册 (PDF)](docs/operations-manual-zh.pdf)**（[Word 文档](docs/operations-manual-zh.docx) | [English PDF](docs/operations-manual-en.pdf) | [Français PDF](docs/operations-manual-fr.pdf)）：面向调度员、安全主管与车队管理人员的完整日常运营作业指导规范。
 
 ---

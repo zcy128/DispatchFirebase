@@ -198,6 +198,11 @@ type DispatchRepository interface {
 	DeleteTimeOffRequest(ctx context.Context, id string) error
 	GetTimeOffPolicySettings(ctx context.Context) (*models.TimeOffPolicySettings, error)
 	SaveTimeOffPolicySettings(ctx context.Context, settings *models.TimeOffPolicySettings) (*models.TimeOffPolicySettings, error)
+	ListLeavePolicies(ctx context.Context) ([]*models.LeavePolicy, error)
+	SaveLeavePolicy(ctx context.Context, policy *models.LeavePolicy, actorID, actorName string) (*models.LeavePolicy, error)
+	DeleteLeavePolicy(ctx context.Context, id, actorID, actorName string) error
+	ListLeavePolicyAuditLogs(ctx context.Context, limit int) ([]*models.LeavePolicyAuditLog, error)
+	EscalateOverdueProofTimeOffRequests(ctx context.Context, now time.Time) ([]*models.TimeOffRequest, error)
 
 	// Training Courses & Types
 	ListTrainingCourses(ctx context.Context, status string, trainingType string, date string) ([]*models.TrainingCourse, error)
@@ -6311,6 +6316,8 @@ type MemoryDispatchRepository struct {
 	biweeklyPayrollConfig   *models.BiweeklyPayrollConfig
 	expensePolicySettings   *models.ExpensePolicySettings
 	timeOffPolicySettings   *models.TimeOffPolicySettings
+	leavePolicies           map[string]*models.LeavePolicy
+	leavePolicyAuditLogs    []*models.LeavePolicyAuditLog
 	hazardReports           map[string]*models.HazardReport
 	routeAssessments        map[string]*models.RouteAssessment
 	vehicleSignouts         map[string]*models.VehicleSignout
@@ -6343,6 +6350,8 @@ func NewMemoryDispatchRepository() *MemoryDispatchRepository {
 		expensePolicyAuditLogs:  make([]*models.ExpensePolicyAuditLog, 0),
 		biweeklyPayrollConfig:   models.DefaultBiweeklyPayrollConfig(),
 		expensePolicySettings:   models.DefaultExpensePolicySettings(),
+		leavePolicies:           make(map[string]*models.LeavePolicy),
+		leavePolicyAuditLogs:    make([]*models.LeavePolicyAuditLog, 0),
 		hazardReports:           make(map[string]*models.HazardReport),
 		routeAssessments:        make(map[string]*models.RouteAssessment),
 		vehicleSignouts:         make(map[string]*models.VehicleSignout),

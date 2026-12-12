@@ -27,6 +27,7 @@ type LeaveDraftSession struct {
 	CoverageMode       string                       `json:"coverageMode"` // "named_peer" | "auto_broadcast" | "manual_dispatch"
 	CandidateDriverID  string                       `json:"candidateDriverId,omitempty"`
 	CandidateDriverName string                      `json:"candidateDriverName,omitempty"`
+	Reason             string                       `json:"reason,omitempty"`
 	Step               string                       `json:"step"` // "confirm_schedule" | "select_leave_type" | "ask_substitute" | "preview_confirm"
 	UpdatedAt          time.Time                    `json:"updatedAt"`
 }
@@ -469,6 +470,7 @@ func (s *OfficeConciergeService) ProcessOfficeConciergeChat(
 			ShiftType:    shiftPref,
 			LeaveType:    detectedLeaveType,
 			Slots:        slots,
+			Reason:       msg,
 			Step:         "confirm_schedule",
 			UpdatedAt:    time.Now().UTC(),
 		}
@@ -723,6 +725,11 @@ func (s *OfficeConciergeService) finalizeDraftSubmission(
 		initialStatus = models.TimeOffStatusPending
 	}
 
+	comments := fmt.Sprintf("Submitted via Office Concierge Chat (%s)", sess.CoverageMode)
+	if strings.TrimSpace(sess.Reason) != "" {
+		comments = strings.TrimSpace(sess.Reason)
+	}
+
 	payload := &models.CreateTimeOffRequestPayload{
 		EmployeeID:         sess.EmployeeID,
 		EmployeeName:       sess.EmployeeName,
@@ -733,7 +740,7 @@ func (s *OfficeConciergeService) finalizeDraftSubmission(
 		StartDate:          sess.StartDate,
 		EndDate:            sess.EndDate,
 		ShiftType:          sess.ShiftType,
-		Comments:           fmt.Sprintf("Submitted via Office Concierge Chat (%s)", sess.CoverageMode),
+		Comments:           comments,
 		RequestedByUserID:  sess.EmployeeID,
 		RequestedByName:    sess.EmployeeName,
 		InitialStatus:      initialStatus,
@@ -746,6 +753,31 @@ func (s *OfficeConciergeService) finalizeDraftSubmission(
 	created, err := s.dispatchRepo.CreateTimeOffRequest(ctx, payload)
 	if err != nil {
 		return nil, "", nil, fmt.Errorf("failed to create time-off request: %w", err)
+	}
+
+	if judgment := s.ApplyLeavePolicyJudgmentToRequest(ctx, created); judgment != nil &&
+		(judgment.RecommendedAction == "ESCALATE_TO_HUMAN" || judgment.RecommendedAction == "SOFT_REJECT_DRAFT") {
+		titlePrefix := "⚠️ Leave Request Paused for Human Review"
+		if judgment.RecommendedAction == "SOFT_REJECT_DRAFT" {
+			titlePrefix = "⏸️ Leave Request Paused (Policy Restriction Draft)"
+		}
+		s.recordWorkbenchEvent(models.TimeOffWorkbenchEvent{
+			RequestID:    created.ID,
+			EmployeeID:   created.EmployeeID,
+			EmployeeName: created.EmployeeName,
+			YardID:       created.YardID,
+			YardName:     created.YardName,
+			RouteNo:      created.RouteNo,
+			EventType:    "policy_hold",
+			Title:        fmt.Sprintf("%s: %s", titlePrefix, created.EmployeeName),
+			Summary:      fmt.Sprintf("Policy '%s': %s (Confidence %.0f%%)", judgment.MatchedPolicyName, judgment.Reasoning, judgment.Confidence*100),
+			Status:       created.Status,
+			CanApprove:   true,
+			Request:      created,
+		})
+		statusCard := buildStatusUpdateCard(created, "On Hold — Pending Policy Review")
+		replyMsg := fmt.Sprintf("⏸️ **Time-Off Request `%s` Paused for Dispatcher Review** under policy **%s**.\n\nReason: %s", created.ID, judgment.MatchedPolicyName, judgment.Reasoning)
+		return created, replyMsg, statusCard, nil
 	}
 
 	// Option B: Send peer cover invitation card to the named substitute driver's Office Chat thread
@@ -1343,7 +1375,167 @@ func (s *OfficeConciergeService) RunPreApprovedAutoFinalizationSweep(ctx context
 	}
 
 	autoCount, _ := s.runAutoCoverWindowSweep(ctx, now)
-	return len(finalized) + autoCount, nil
+	proofCount := 0
+	if escalated, escErr := s.dispatchRepo.EscalateOverdueProofTimeOffRequests(ctx, now); escErr == nil {
+		for _, rec := range escalated {
+			if rec == nil {
+				continue
+			}
+			proofCount++
+			s.appendMessage(rec.EmployeeID, models.OfficeConciergeMessage{
+				ID:         fmt.Sprintf("msg_%d", time.Now().UTC().UnixNano()),
+				EmployeeID: rec.EmployeeID,
+				SenderRole: "system",
+				SenderName: "AI Policy Proof Monitor",
+				Department: "HR / Dispatch",
+				Text: fmt.Sprintf(
+					"⏸️ **Proof Upload Overdue (24h):** Supporting documentation for leave request `%s` (%s) was not received within 24 hours. Your request has been paused (`on_hold`) and escalated to a dispatcher for manual review.",
+					rec.ID, rec.StartDate,
+				),
+				Card:      buildStatusUpdateCard(rec, "On Hold — Proof Overdue (24h)"),
+				CreatedAt: now.UTC(),
+			})
+			s.recordWorkbenchEvent(models.TimeOffWorkbenchEvent{
+				RequestID:    rec.ID,
+				EmployeeID:   rec.EmployeeID,
+				EmployeeName: rec.EmployeeName,
+				YardID:       rec.YardID,
+				YardName:     rec.YardName,
+				RouteNo:      rec.RouteNo,
+				EventType:    "proof_overdue",
+				Title:        fmt.Sprintf("Proof Overdue (24h SLA): %s", rec.EmployeeName),
+				Summary:      fmt.Sprintf("Request %s did not receive required proof within 24h and was placed on_hold for human review.", rec.ID),
+				Status:       rec.Status,
+				CanApprove:   true,
+				Request:      rec,
+			})
+		}
+	}
+	return len(finalized) + autoCount + proofCount, nil
+}
+
+// ApplyLeavePolicyJudgmentToRequest evaluates active LeavePolicy rules against a newly created TimeOffRequest,
+// enforcing confidence (<0.85) escalation, soft-reject on_hold, and 24h proof-request messaging.
+func (s *OfficeConciergeService) ApplyLeavePolicyJudgmentToRequest(ctx context.Context, rec *models.TimeOffRequest) *models.LeavePolicyJudgment {
+	if s.dispatchRepo == nil || rec == nil {
+		return nil
+	}
+	policies, err := s.dispatchRepo.ListLeavePolicies(ctx)
+	if err != nil || len(policies) == 0 {
+		return nil
+	}
+
+	empRole := ""
+	if s.employeeRepo != nil && rec.EmployeeID != "" {
+		if emp, empErr := s.employeeRepo.GetByID(ctx, rec.EmployeeID); empErr == nil && emp != nil {
+			empRole = string(emp.Role)
+		}
+	}
+
+	matched := MatchActiveLeavePolicy(policies, rec.StartDate, rec.EndDate, empRole)
+	if matched == nil {
+		return nil
+	}
+
+	judgment := EvaluateLeavePolicyWithAI(ctx, s.dispatchRepo, matched, rec.EmployeeID, rec.EmployeeName, rec.Comments)
+	if judgment == nil {
+		return nil
+	}
+
+	now := time.Now().UTC()
+	rec.AIJudgment = judgment
+	if judgment.RecommendedAction == "ESCALATE_TO_HUMAN" || judgment.RecommendedAction == "SOFT_REJECT_DRAFT" {
+		rec.Status = models.TimeOffStatusOnHold
+		rec.HoldByName = "AI Policy Judge"
+		rec.HoldAt = &now
+		rec.HoldReason = fmt.Sprintf("[%s] %s (Confidence: %.0f%%)", judgment.RecommendedAction, judgment.Reasoning, judgment.Confidence*100)
+		rec.AutoApproveDeadline = nil
+		rec.PreApprovedAt = nil
+	} else if judgment.RequiresProofDocument {
+		rec.ProofRequired = true
+		if strings.TrimSpace(rec.ProofAttachmentURL) == "" {
+			rec.ProofStatus = "pending_upload"
+			deadline := now.Add(24 * time.Hour)
+			rec.ProofDeadline = &deadline
+			s.appendMessage(rec.EmployeeID, models.OfficeConciergeMessage{
+				ID:         fmt.Sprintf("msg_%d", now.UnixNano()),
+				EmployeeID: rec.EmployeeID,
+				SenderRole: "office_ai",
+				SenderName: "Company Office Assistant",
+				Department: "HR / Dispatch",
+				Text: fmt.Sprintf(
+					"📎 **Supporting Document Required (%s):** Your leave request `%s` (%s) qualifies for an exemption, but requires supporting proof (e.g., medical/dental note or court summons). Please upload the file within **24 hours** (before **%s UTC**), otherwise it will be paused for manual HR review.",
+					matched.PolicyName, rec.ID, rec.StartDate, deadline.Format("2006-01-02 15:04"),
+				),
+				CreatedAt: now,
+			})
+		} else {
+			rec.ProofStatus = "uploaded"
+		}
+	}
+
+	_, _ = s.dispatchRepo.SaveTimeOffRequest(ctx, rec)
+	return judgment
+}
+
+// AttachProofDocument records an uploaded supporting document on a time-off request and clears any 24h proof hold.
+func (s *OfficeConciergeService) AttachProofDocument(
+	ctx context.Context,
+	requestID, attachmentURL, uploaderID, uploaderName string,
+) (*models.TimeOffRequest, error) {
+	if s.dispatchRepo == nil {
+		return nil, fmt.Errorf("dispatch repository unavailable")
+	}
+	rec, err := s.dispatchRepo.GetTimeOffRequestByID(ctx, requestID)
+	if err != nil || rec == nil {
+		return nil, fmt.Errorf("time-off request not found: %s", requestID)
+	}
+	attachmentURL = strings.TrimSpace(attachmentURL)
+	if attachmentURL == "" {
+		return nil, fmt.Errorf("attachmentUrl is required")
+	}
+
+	now := time.Now().UTC()
+	rec.ProofRequired = true
+	rec.ProofAttachmentURL = attachmentURL
+	rec.ProofStatus = "uploaded"
+	rec.ProofDeadline = nil
+	if rec.Status == models.TimeOffStatusOnHold && strings.Contains(rec.HoldByName, "Proof Monitor") {
+		rec.Status = models.TimeOffStatusPending
+		rec.HoldByUserID = ""
+		rec.HoldByName = ""
+		rec.HoldAt = nil
+		rec.HoldReason = ""
+	}
+	saved, err := s.dispatchRepo.SaveTimeOffRequest(ctx, rec)
+	if err != nil {
+		return nil, err
+	}
+
+	s.appendMessage(rec.EmployeeID, models.OfficeConciergeMessage{
+		ID:         fmt.Sprintf("msg_%d", now.UnixNano()),
+		EmployeeID: rec.EmployeeID,
+		SenderRole: "system",
+		SenderName: "Company Office Assistant",
+		Department: "HR / Dispatch",
+		Text:       fmt.Sprintf("✅ **Supporting Proof Received** for leave request `%s`. Attached document is now ready for dispatcher verification.", rec.ID),
+		CreatedAt:  now,
+	})
+	s.recordWorkbenchEvent(models.TimeOffWorkbenchEvent{
+		RequestID:    saved.ID,
+		EmployeeID:   saved.EmployeeID,
+		EmployeeName: saved.EmployeeName,
+		YardID:       saved.YardID,
+		YardName:     saved.YardName,
+		RouteNo:      saved.RouteNo,
+		EventType:    "proof_uploaded",
+		Title:        fmt.Sprintf("Proof Uploaded: %s", saved.EmployeeName),
+		Summary:      fmt.Sprintf("Supporting document uploaded by %s for %s.", uploaderName, saved.ID),
+		Status:       saved.Status,
+		CanApprove:   true,
+		Request:      saved,
+	})
+	return saved, nil
 }
 
 // runAutoCoverWindowSweep checks requests entering the configurable pre-departure window (default 14 days / 2 weeks):

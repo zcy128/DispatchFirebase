@@ -286,6 +286,7 @@ func main() {
 	aiToolService := services.NewAIToolService(dispatchRepo, repo, routeRepo, vehicleRepo, payrollRepo, studentRepo)
 	aiService := services.NewAIService(aiToolService)
 	aiHandler := handlers.NewAIHandler(aiService)
+	assistantHandler := handlers.NewAssistantHandler(dispatchRepo, aiService)
 	mcpServer := mcp.NewServer(aiToolService, dispatchRepo, repo)
 	mcpHandler := handlers.NewMCPHandler(mcpServer)
 
@@ -568,6 +569,12 @@ func main() {
 		protected.Delete("/api/dispatch/time-off-requests/{id}", dispatchHandler.DeleteTimeOffRequest)
 		protected.Get("/api/dispatch/time-off/policy-settings", dispatchHandler.GetTimeOffPolicySettings)
 		protected.Put("/api/dispatch/time-off/policy-settings", dispatchHandler.SaveTimeOffPolicySettings)
+		protected.Get("/api/dispatch/time-off/policies", dispatchHandler.ListLeavePolicies)
+		protected.Post("/api/dispatch/time-off/policies", dispatchHandler.SaveLeavePolicy)
+		protected.Delete("/api/dispatch/time-off/policies/{id}", dispatchHandler.DeleteLeavePolicy)
+		protected.Get("/api/dispatch/time-off/policies/audit", dispatchHandler.ListLeavePolicyAuditLogs)
+		protected.Post("/api/dispatch/time-off/policies/test-judge", dispatchHandler.TestLeavePolicyJudge)
+		protected.Post("/api/dispatch/time-off/{id}/proof", dispatchHandler.AttachTimeOffProof)
 		protected.Get("/api/dispatch/time-off-workbench", dispatchHandler.GetTimeOffWorkbench)
 		protected.Post("/api/dispatch/office-concierge/chat", dispatchHandler.OfficeConciergeChat)
 		protected.Get("/api/dispatch/office-concierge/messages", dispatchHandler.GetOfficeConciergeMessages)
@@ -674,6 +681,11 @@ func main() {
 		protected.Post("/api/ai/chat", aiHandler.ProcessChat)
 		protected.Get("/api/ai/status", aiHandler.GetStatus)
 		protected.Post("/api/ai/test", aiHandler.TestConnection)
+
+		// Voice Assistant & Mobile Shortcuts routes (iOS Siri Shortcuts, Android HTTP Shortcuts)
+		protected.Get("/api/assistant/shifts/today", assistantHandler.GetTodayShifts)
+		protected.Get("/api/assistant/shifts", assistantHandler.GetTodayShifts)
+		protected.Post("/api/assistant/chat", assistantHandler.Chat)
 
 		// MCP Server & Personal Access Token routes (Authenticated & RBAC enforced on API server)
 		protected.Post("/api/auth/mcp-token", authHandler.IssueMCPToken)

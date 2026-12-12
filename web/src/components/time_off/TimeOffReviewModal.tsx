@@ -279,6 +279,48 @@ export const TimeOffReviewModal: React.FC<TimeOffReviewModalProps> = ({
             </div>
           </div>
 
+          {/* AI Policy Judge Verdict & Proof Status */}
+          {request.aiJudgment ? (
+            <div
+              className={`rounded-xl border p-3.5 text-xs space-y-1.5 ${
+                request.aiJudgment.recommendedAction === 'PROCEED_WITH_COVER_SEARCH'
+                  ? 'bg-emerald-950/35 border-emerald-500/30 text-emerald-200'
+                  : request.aiJudgment.recommendedAction === 'SOFT_REJECT_DRAFT'
+                    ? 'bg-rose-950/35 border-rose-500/30 text-rose-200'
+                    : 'bg-amber-950/35 border-amber-500/30 text-amber-200'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
+                <span>
+                  AI Policy Judge: {request.aiJudgment.matchedPolicyName || 'Active Leave Policy'} ·{' '}
+                  {request.aiJudgment.recommendedAction}
+                </span>
+                <span className="font-mono text-[11px] opacity-85">
+                  Confidence {(request.aiJudgment.confidence * 100).toFixed(0)}%
+                </span>
+              </div>
+              <p className="text-[11px] opacity-90">{request.aiJudgment.reasoning}</p>
+              {request.proofRequired ? (
+                <p className="text-[11px] font-mono pt-1">
+                  Proof Status: <strong>{request.proofStatus || 'pending_upload'}</strong>
+                  {request.proofAttachmentUrl ? (
+                    <>
+                      {' · '}
+                      <a
+                        href={request.proofAttachmentUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="underline text-amber-300"
+                      >
+                        View Attached Proof
+                      </a>
+                    </>
+                  ) : null}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+
           {/* Decision Notes */}
           <div>
             <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5 flex items-center space-x-1.5">

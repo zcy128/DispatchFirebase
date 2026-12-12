@@ -255,3 +255,142 @@ func (h *DispatchHandler) SaveTimeOffPolicySettings(w http.ResponseWriter, r *ht
 	}
 	json.NewEncoder(w).Encode(saved)
 }
+
+// ListLeavePolicies returns all configured dynamic leave restriction & exemption policies.
+func (h *DispatchHandler) ListLeavePolicies(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	policies, err := h.repo.ListLeavePolicies(r.Context())
+	if err != nil {
+		http.Error(w, `{"error":"failed to list leave policies: `+err.Error()+`"}`, http.StatusInternalServerError)
+		return
+	}
+	if policies == nil {
+		policies = []*models.LeavePolicy{}
+	}
+	json.NewEncoder(w).Encode(policies)
+}
+
+// SaveLeavePolicy creates or updates a dynamic leave policy and records an audit log.
+func (h *DispatchHandler) SaveLeavePolicy(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	authUser := auth.GetUser(r.Context())
+	if authUser == nil || !authUser.HasModulePermission("time_off", true) {
+		http.Error(w, `{"error":"forbidden: insufficient permissions to manage leave policies"}`, http.StatusForbidden)
+		return
+	}
+	var policy models.LeavePolicy
+	if err := json.NewDecoder(r.Body).Decode(&policy); err != nil {
+		http.Error(w, `{"error":"invalid request payload: `+err.Error()+`"}`, http.StatusBadRequest)
+		return
+	}
+	if strings.TrimSpace(policy.PolicyName) == "" || strings.TrimSpace(policy.StartDate) == "" || strings.TrimSpace(policy.RulePrompt) == "" {
+		http.Error(w, `{"error":"policyName, startDate, and rulePrompt are required"}`, http.StatusBadRequest)
+		return
+	}
+	actorName := authUser.FullName
+	if actorName == "" {
+		actorName = authUser.Email
+	}
+	saved, err := h.repo.SaveLeavePolicy(r.Context(), &policy, authUser.UID, actorName)
+	if err != nil {
+		http.Error(w, `{"error":"failed to save leave policy: `+err.Error()+`"}`, http.StatusInternalServerError)
+		return
+	}
+	json.NewEncoder(w).Encode(saved)
+}
+
+// DeleteLeavePolicy deletes a dynamic leave policy by ID and logs the deletion.
+func (h *DispatchHandler) DeleteLeavePolicy(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	authUser := auth.GetUser(r.Context())
+	if authUser == nil || !authUser.HasModulePermission("time_off", true) {
+		http.Error(w, `{"error":"forbidden: insufficient permissions to delete leave policies"}`, http.StatusForbidden)
+		return
+	}
+	id := chi.URLParam(r, "id")
+	actorName := authUser.FullName
+	if actorName == "" {
+		actorName = authUser.Email
+	}
+	if err := h.repo.DeleteLeavePolicy(r.Context(), id, authUser.UID, actorName); err != nil {
+		http.Error(w, `{"error":"failed to delete leave policy: `+err.Error()+`"}`, http.StatusInternalServerError)
+		return
+	}
+	json.NewEncoder(w).Encode(map[string]interface{}{"deleted": true, "id": id})
+}
+
+// ListLeavePolicyAuditLogs returns recent leave policy audit log entries.
+func (h *DispatchHandler) ListLeavePolicyAuditLogs(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	logs, err := h.repo.ListLeavePolicyAuditLogs(r.Context(), 50)
+	if err != nil {
+		http.Error(w, `{"error":"failed to list leave policy audit logs: `+err.Error()+`"}`, http.StatusInternalServerError)
+		return
+	}
+	if logs == nil {
+		logs = []*models.LeavePolicyAuditLog{}
+	}
+	json.NewEncoder(w).Encode(logs)
+}
+
+// TestLeavePolicyJudge runs a non-persisting dry-run evaluation of a policy rule against a sample driver reason.
+func (h *DispatchHandler) TestLeavePolicyJudge(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	var req struct {
+		Policy *models.LeavePolicy `json:"policy"`
+		Reason string              `json:"reason"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, `{"error":"invalid request payload: `+err.Error()+`"}`, http.StatusBadRequest)
+		return
+	}
+	if req.Policy == nil || strings.TrimSpace(req.Policy.RulePrompt) == "" {
+		http.Error(w, `{"error":"policy.rulePrompt is required"}`, http.StatusBadRequest)
+		return
+	}
+	if strings.TrimSpace(req.Policy.ID) == "" {
+		req.Policy.ID = "dry-run"
+	}
+	if strings.TrimSpace(req.Policy.PolicyName) == "" {
+		req.Policy.PolicyName = "Draft Policy"
+	}
+	userID, userName := "", ""
+	if authUser := auth.GetUser(r.Context()); authUser != nil {
+		userID = authUser.UID
+		userName = authUser.Email
+	}
+	judgment := services.EvaluateLeavePolicyWithAI(r.Context(), h.repo, req.Policy, userID, userName, req.Reason)
+	json.NewEncoder(w).Encode(judgment)
+}
+
+// AttachTimeOffProof attaches an uploaded supporting proof file URL to a time-off request.
+func (h *DispatchHandler) AttachTimeOffProof(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	if h.concierge == nil {
+		http.Error(w, `{"error":"concierge service unavailable"}`, http.StatusServiceUnavailable)
+		return
+	}
+	id := chi.URLParam(r, "id")
+	var req struct {
+		AttachmentURL string `json:"attachmentUrl"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, `{"error":"invalid request payload: `+err.Error()+`"}`, http.StatusBadRequest)
+		return
+	}
+	userID, userName := "", "Employee"
+	if authUser := auth.GetUser(r.Context()); authUser != nil {
+		userID = authUser.UID
+		if authUser.FullName != "" {
+			userName = authUser.FullName
+		} else if authUser.Email != "" {
+			userName = authUser.Email
+		}
+	}
+	updated, err := h.concierge.AttachProofDocument(r.Context(), id, req.AttachmentURL, userID, userName)
+	if err != nil {
+		http.Error(w, `{"error":"`+err.Error()+`"}`, http.StatusBadRequest)
+		return
+	}
+	json.NewEncoder(w).Encode(updated)
+}

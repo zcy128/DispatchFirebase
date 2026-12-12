@@ -99,6 +99,11 @@ type TimeOffRequest struct {
 	CoverageDriverName    string                `json:"coverageDriverName,omitempty" firestore:"coverageDriverName,omitempty"`
 	CoverageDriverId      string                `json:"coverageDriverId,omitempty" firestore:"coverageDriverId,omitempty"`
 	TemporaryAssignmentId string                `json:"temporaryAssignmentId,omitempty" firestore:"temporaryAssignmentId,omitempty"`
+	AIJudgment            *LeavePolicyJudgment  `json:"aiJudgment,omitempty" firestore:"aiJudgment,omitempty"`
+	ProofRequired         bool                  `json:"proofRequired,omitempty" firestore:"proofRequired,omitempty"`
+	ProofAttachmentURL    string                `json:"proofAttachmentUrl,omitempty" firestore:"proofAttachmentUrl,omitempty"`
+	ProofStatus           string                `json:"proofStatus,omitempty" firestore:"proofStatus,omitempty"` // "not_required" | "pending_upload" | "uploaded" | "overdue" | "waived"
+	ProofDeadline         *time.Time            `json:"proofDeadline,omitempty" firestore:"proofDeadline,omitempty"`
 	CreatedAt             time.Time             `json:"createdAt" firestore:"createdAt"`
 	UpdatedAt             time.Time             `json:"updatedAt" firestore:"updatedAt"`
 	IsArchivedToBigQuery  bool                  `json:"isArchivedToBigQuery,omitempty" firestore:"isArchivedToBigQuery,omitempty"`
@@ -249,4 +254,47 @@ type TimeOffWorkbenchResponse struct {
 	Events       []TimeOffWorkbenchEvent `json:"events"`
 	ActiveClaims []*TimeOffRequest       `json:"activeClaims"`
 	YardRegions  []TimeOffYardSummary    `json:"yardRegions"`
+}
+
+// LeavePolicy defines a dynamic plain-text leave restriction and exemption rule evaluated by the AI Policy Judge.
+type LeavePolicy struct {
+	ID              string    `json:"id" firestore:"id"`
+	PolicyName      string    `json:"policyName" firestore:"policyName"`
+	StartDate       string    `json:"startDate" firestore:"startDate"`     // YYYY-MM-DD
+	EndDate         string    `json:"endDate" firestore:"endDate"`         // YYYY-MM-DD
+	ApplyToRole     string    `json:"applyToRole" firestore:"applyToRole"` // "ALL" | "FixedRouteDriver" | "SpareDriver" | "Attendant" | "Office"
+	RulePrompt      string    `json:"rulePrompt" firestore:"rulePrompt"`
+	ActionOnDefault string    `json:"actionOnDefault" firestore:"actionOnDefault"` // "BLOCK_OR_ESCALATE" | "ESCALATE_ONLY"
+	RequireProof    bool      `json:"requireProof" firestore:"requireProof"`
+	Priority        int       `json:"priority" firestore:"priority"`
+	Enabled         bool      `json:"enabled" firestore:"enabled"`
+	UpdatedBy       string    `json:"updatedBy,omitempty" firestore:"updatedBy,omitempty"`
+	UpdatedAt       time.Time `json:"updatedAt,omitempty" firestore:"updatedAt,omitempty"`
+}
+
+// LeavePolicyAuditLog records immutable policy configuration changes.
+type LeavePolicyAuditLog struct {
+	ID         string       `json:"id" firestore:"id"`
+	PolicyID   string       `json:"policyId" firestore:"policyId"`
+	PolicyName string       `json:"policyName" firestore:"policyName"`
+	Action     string       `json:"action" firestore:"action"` // "create" | "update" | "delete"
+	ActorID    string       `json:"actorId,omitempty" firestore:"actorId,omitempty"`
+	ActorName  string       `json:"actorName,omitempty" firestore:"actorName,omitempty"`
+	Snapshot   *LeavePolicy `json:"snapshot,omitempty" firestore:"snapshot,omitempty"`
+	Timestamp  time.Time    `json:"timestamp" firestore:"timestamp"`
+}
+
+// LeavePolicyJudgment stores the structured AI Policy Judge verdict on a time-off request.
+type LeavePolicyJudgment struct {
+	PolicyTriggered       bool      `json:"policyTriggered" firestore:"policyTriggered"`
+	MatchedPolicyID       string    `json:"matchedPolicyId,omitempty" firestore:"matchedPolicyId,omitempty"`
+	MatchedPolicyName     string    `json:"matchedPolicyName,omitempty" firestore:"matchedPolicyName,omitempty"`
+	IsExceptionGranted    bool      `json:"isExceptionGranted" firestore:"isExceptionGranted"`
+	ExceptionCategory     string    `json:"exceptionCategory" firestore:"exceptionCategory"` // "jury_duty" | "medical_appointment" | "emergency" | "bereavement" | "none" | "unclear"
+	RequiresProofDocument bool      `json:"requiresProofDocument" firestore:"requiresProofDocument"`
+	Confidence            float64   `json:"confidence" firestore:"confidence"`
+	Reasoning             string    `json:"reasoning" firestore:"reasoning"`
+	RecommendedAction     string    `json:"recommendedAction" firestore:"recommendedAction"` // "PROCEED_WITH_COVER_SEARCH" | "ESCALATE_TO_HUMAN" | "SOFT_REJECT_DRAFT"
+	EvaluatedByEngine     string    `json:"evaluatedByEngine,omitempty" firestore:"evaluatedByEngine,omitempty"`
+	EvaluatedAt           time.Time `json:"evaluatedAt,omitempty" firestore:"evaluatedAt,omitempty"`
 }

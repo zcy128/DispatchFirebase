@@ -292,6 +292,9 @@ The platform consists of a deeply integrated ecosystem of specialized applicatio
 - **Mobile PWA Standalone Mode**:
   - Installable directly as a standalone desktop/mobile Progressive Web App.
   - Access `/?mode=ai` for a clean, full-screen walkie-talkie style voice dispatch assistant.
+- **iOS Siri Shortcuts & Android Voice Assistant**:
+  - Dedicated `/api/assistant/shifts/today` (zero-AI fast path) and `/api/assistant/chat` endpoints authenticated via Personal Access Tokens generated in **Settings → Voice Assistant**.
+  - Strict role-based scoping: dispatchers and office roles receive fleet-wide shift counts and status summaries, while drivers and attendants only hear their own assigned shifts.
 
 ### 10. Anthropic Model Context Protocol (MCP) Standard Integration
 - **Native MCP Standard Support**: Built-in standardized MCP Server supporting both local Stdio transport (`server/cmd/mcp`) and remote HTTP MCP endpoint (`/api/mcp`).
@@ -474,6 +477,8 @@ flutter build web --dart-define=API_BASE_URL=https://your-api-domain.com
   - Transparent dual-engine query fallback between Firestore hot storage and BigQuery cold storage.
 - 🤖 **[Local AI Model Setup Guide (Ollama + Qwen 3.5 2B)](docs/local-ai-ollama-setup-guide.md#english)** ([Français](docs/local-ai-ollama-setup-guide.md#français) | [简体中文](docs/local-ai-ollama-setup-guide.md#简体中文)):
   - Step-by-step installation on Linux / Oracle Cloud Always Free ARM VMs (`zstd`, Ollama, `qwen3.5:2b` with `think: false`), SSH tunnel forwarding for local dev, and one-click verification from **System Settings → Test AI Connection**.
+- 🎙️ **[Voice Assistant Setup Guide (iOS Siri & Android)](docs/voice-assistant-setup-guide.md)** ([Français](docs/voice-assistant-setup-guide.fr.md) | [简体中文](docs/voice-assistant-setup-guide.zh-CN.md)):
+  - Configure iOS Siri Shortcuts and Android HTTP Shortcuts / MacroDroid to query today's shifts hands-free using Personal Access Tokens from **Settings → Voice Assistant**, with strict RBAC scoping between fleet staff and crew.
 - 📄 **[Fleet Operations Manual (PDF)](docs/operations-manual-en.pdf)** ([Word](docs/operations-manual-en.docx) | [Français PDF](docs/operations-manual-fr.pdf) | [中文 PDF](docs/operations-manual-zh.pdf)): Complete day-to-day operations guide for dispatchers, safety managers, and fleet supervisors.
 
 ---

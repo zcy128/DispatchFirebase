@@ -276,6 +276,9 @@ La plateforme est structurée autour d'un écosystème d'applications dédiées,
 - **Mode PWA Autonome Mobile** :
   - Installation directe en tant qu'application autonome sur mobile ou ordinateur.
   - Accédez à `/?mode=ai` pour bénéficier d'un assistant vocal plein écran style talkie-walkie.
+- **Raccourcis Siri (iOS) & Assistant Vocal Android** :
+  - Points d'accès dédiés `/api/assistant/shifts/today` (voie rapide sans coût IA) et `/api/assistant/chat`, authentifiés via les jetons personnels générés dans **Paramètres → Assistant Vocal**.
+  - Isolation stricte selon le rôle (RBAC) : les régulateurs et le personnel de bureau obtiennent le décompte complet de la flotte, tandis que les chauffeurs et accompagnateurs n'entendent que leurs propres quarts assignés.
 
 ### 10. Intégration du Protocole Standard Anthropic Model Context Protocol (MCP)
 - **Support Natif du Standard MCP** : Serveur MCP normalisé intégré prenant en charge le transport Stdio local (`server/cmd/mcp`) ainsi que le point de terminaison HTTP (`/api/mcp`).
@@ -456,6 +459,8 @@ flutter build web --dart-define=API_BASE_URL=https://votre-domaine-api.com
   - Basculement transparent (Dual-Engine) entre le stockage chaud Firestore et l'archivage froid BigQuery.
 - 🤖 **[Guide d'Installation du Modèle IA Local (Ollama + Qwen 3.5 2B)](docs/local-ai-ollama-setup-guide.md#français)** ([English](docs/local-ai-ollama-setup-guide.md#english) | [简体中文](docs/local-ai-ollama-setup-guide.md#简体中文)) :
   - Installation étape par étape sur VM Linux / Oracle Cloud ARM (`zstd`, Ollama, `qwen3.5:2b` avec `think: false`), tunnel SSH pour le développement local et vérification en un clic depuis **Paramètres système → Tester la connexion IA**.
+- 🎙️ **[Guide de Configuration de l'Assistant Vocal (iOS Siri & Android)](docs/voice-assistant-setup-guide.fr.md)** ([English](docs/voice-assistant-setup-guide.md) | [简体中文](docs/voice-assistant-setup-guide.zh-CN.md)) :
+  - Configurez Raccourcis Siri sur iOS et HTTP Shortcuts / MacroDroid sur Android pour consulter les quarts du jour en mains libres avec votre jeton personnel généré dans **Paramètres → Assistant Vocal**, avec isolation RBAC entre flotte et équipage.
 - 📄 **[Manuel d'Exploitation du Parc (PDF)](docs/operations-manual-fr.pdf)** ([Word](docs/operations-manual-fr.docx) | [English PDF](docs/operations-manual-en.pdf) | [中文 PDF](docs/operations-manual-zh.pdf)) : Guide complet des opérations quotidiennes pour régulateurs, responsables de la sécurité et superviseurs de flotte.
 
 ---

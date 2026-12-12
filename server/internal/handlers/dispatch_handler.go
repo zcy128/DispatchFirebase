@@ -1470,6 +1470,7 @@ func (h *DispatchHandler) CreateTimeOffRequest(w http.ResponseWriter, r *http.Re
 		return
 	}
 	if h.concierge != nil {
+		h.concierge.ApplyLeavePolicyJudgmentToRequest(r.Context(), created)
 		h.concierge.NotifyDirectTimeOffSubmitted(created)
 	}
 

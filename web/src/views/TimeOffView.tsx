@@ -26,7 +26,8 @@ import {
   Printer,
   FileSpreadsheet,
   BarChart3,
-  Database
+  Database,
+  ShieldAlert
 } from 'lucide-react';
 import { TimeOffRequest, LEAVE_TYPE_LABELS } from '../types/timeOff';
 import { BusRoute } from '../types/route';
@@ -41,6 +42,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { getLocalTodayString, safeFormatDate, addDaysToDateString, calculateDefaultDeadline } from '../utils/dateUtils';
 import { TimeOffOperationsWorkbench } from '../components/time_off/TimeOffOperationsWorkbench';
 import { openTimeOffApproverAgent } from '../components/time_off/TimeOffApproverAgentWindow';
+import { LeavePoliciesTab } from '../components/time_off/LeavePoliciesTab';
 
 const TimeOffModal = React.lazy(() =>
   import('../components/time_off/TimeOffModal').then((module) => ({
@@ -115,8 +117,8 @@ export const TimeOffView = memo(function TimeOffView({
   const [hasLoadedArchive, setHasLoadedArchive] = useState<boolean>(false);
   const [archiveNotice, setArchiveNotice] = useState<string | null>(null);
 
-  // View Mode: 'requests' board vs 'monthly_report'
-  const [viewMode, setViewMode] = useState<'requests' | 'monthly_report'>('requests');
+  // View Mode: 'requests' board vs 'monthly_report' vs 'policies'
+  const [viewMode, setViewMode] = useState<'requests' | 'monthly_report' | 'policies'>('requests');
 
   // Filters (default to 'all' category and 'upcoming' date to surface future leaves immediately)
   const [categoryFilter, setCategoryFilter] = useState<'all' | 'pending' | 'needs_coverage' | 'active_today'>('all');
@@ -851,9 +853,25 @@ export const TimeOffView = memo(function TimeOffView({
           <BarChart3 aria-hidden="true" className="w-4 h-4" />
           <span>Monthly Statistical Report</span>
         </button>
+
+        <button
+          type="button"
+          aria-pressed={viewMode === 'policies'}
+          onClick={() => setViewMode('policies')}
+          className={`min-h-[36px] px-4 py-2 text-xs font-bold rounded-lg flex items-center space-x-2 transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+            viewMode === 'policies'
+              ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20'
+              : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
+          }`}
+        >
+          <ShieldAlert aria-hidden="true" className="w-4 h-4" />
+          <span>Policies &amp; Rules</span>
+        </button>
       </div>
 
-      {viewMode === 'monthly_report' ? (
+      {viewMode === 'policies' ? (
+        <LeavePoliciesTab canEdit={isDispatcher} />
+      ) : viewMode === 'monthly_report' ? (
         <Suspense fallback={<ExportLoadingOverlay />}>
           <TimeOffMonthlyReport
             requests={effectiveRequests}

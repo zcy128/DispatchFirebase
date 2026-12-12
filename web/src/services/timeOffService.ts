@@ -25,6 +25,9 @@ import {
   OfficeConciergeChatResponse,
   OfficeConciergeMessage,
   TimeOffWorkbenchResponse,
+  LeavePolicy,
+  LeavePolicyAuditLog,
+  LeavePolicyJudgment,
 } from '../types/timeOff';
 
 function normalizeTimeOffDate(val: any): string {
@@ -495,5 +498,47 @@ export const TimeOffService = {
       }
       throw err;
     }
+  },
+
+  listLeavePolicies: async (): Promise<LeavePolicy[]> => {
+    return await apiRequest<LeavePolicy[]>('/api/dispatch/time-off/policies');
+  },
+
+  saveLeavePolicy: async (policy: Partial<LeavePolicy>): Promise<LeavePolicy> => {
+    return await apiRequest<LeavePolicy>('/api/dispatch/time-off/policies', {
+      method: 'POST',
+      body: JSON.stringify(policy),
+    });
+  },
+
+  deleteLeavePolicy: async (id: string): Promise<{ deleted: boolean; id: string }> => {
+    return await apiRequest<{ deleted: boolean; id: string }>(
+      `/api/dispatch/time-off/policies/${encodeURIComponent(id)}`,
+      { method: 'DELETE' }
+    );
+  },
+
+  listLeavePolicyAuditLogs: async (): Promise<LeavePolicyAuditLog[]> => {
+    return await apiRequest<LeavePolicyAuditLog[]>('/api/dispatch/time-off/policies/audit');
+  },
+
+  testLeavePolicyJudge: async (
+    policy: Partial<LeavePolicy>,
+    reason: string
+  ): Promise<LeavePolicyJudgment> => {
+    return await apiRequest<LeavePolicyJudgment>('/api/dispatch/time-off/policies/test-judge', {
+      method: 'POST',
+      body: JSON.stringify({ policy, reason }),
+    });
+  },
+
+  attachTimeOffProof: async (requestId: string, attachmentUrl: string): Promise<TimeOffRequest> => {
+    return await apiRequest<TimeOffRequest>(
+      `/api/dispatch/time-off/${encodeURIComponent(requestId)}/proof`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ attachmentUrl }),
+      }
+    );
   },
 };

@@ -92,3 +92,39 @@ export interface MCPTokenResponse {
     pagePermissions?: Record<string, string>;
   };
 }
+
+export interface AssistantShiftItem {
+  id: string;
+  routeNo: string;
+  shiftType: string;
+  firstStopTime?: string;
+  unitNumber?: string;
+  roleOnShift: string;
+  checkedIn: boolean;
+  health?: string;
+}
+
+export interface AssistantShiftSummary {
+  date: string;
+  scope: 'fleet' | 'personal';
+  role: string;
+  total: number;
+  amCount: number;
+  middayCount: number;
+  pmCount: number;
+  otherCount?: number;
+  unassignedCount?: number;
+  checkedInCount: number;
+  redCount?: number;
+  yellowCount?: number;
+  greenCount?: number;
+  shifts?: AssistantShiftItem[];
+}
+
+export interface AssistantVoiceResponse {
+  reply: string;
+  summary?: AssistantShiftSummary;
+  source: 'direct' | 'ai';
+  lang: string;
+  date: string;
+}

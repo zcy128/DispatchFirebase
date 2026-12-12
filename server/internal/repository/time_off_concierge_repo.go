@@ -280,3 +280,274 @@ func (m *MemoryDispatchRepository) SaveTimeOffPolicySettings(ctx context.Context
 	res := cp
 	return &res, nil
 }
+
+const (
+	leavePoliciesColl        = "leave_policies"
+	leavePolicyAuditLogsColl = "leave_policy_audit_logs"
+)
+
+func (r *FirestoreDispatchRepository) ListLeavePolicies(ctx context.Context) ([]*models.LeavePolicy, error) {
+	iter := r.client.Collection(leavePoliciesColl).Documents(ctx)
+	defer iter.Stop()
+	var out []*models.LeavePolicy
+	for {
+		doc, err := iter.Next()
+		if err == iterator.Done {
+			break
+		}
+		if err != nil {
+			return out, fmt.Errorf("list leave policies: %w", err)
+		}
+		var p models.LeavePolicy
+		if err := doc.DataTo(&p); err != nil {
+			continue
+		}
+		p.ID = doc.Ref.ID
+		out = append(out, &p)
+	}
+	return out, nil
+}
+
+func (r *FirestoreDispatchRepository) SaveLeavePolicy(ctx context.Context, policy *models.LeavePolicy, actorID, actorName string) (*models.LeavePolicy, error) {
+	if policy == nil {
+		return nil, fmt.Errorf("leave policy is required")
+	}
+	now := time.Now().UTC()
+	action := "update"
+	if strings.TrimSpace(policy.ID) == "" {
+		policy.ID = fmt.Sprintf("LP-%d", now.UnixNano())
+		action = "create"
+	}
+	if strings.TrimSpace(policy.ApplyToRole) == "" {
+		policy.ApplyToRole = "ALL"
+	}
+	if strings.TrimSpace(policy.ActionOnDefault) == "" {
+		policy.ActionOnDefault = "BLOCK_OR_ESCALATE"
+	}
+	policy.UpdatedBy = actorName
+	policy.UpdatedAt = now
+	if _, err := r.client.Collection(leavePoliciesColl).Doc(policy.ID).Set(ctx, policy); err != nil {
+		return nil, fmt.Errorf("save leave policy %s: %w", policy.ID, err)
+	}
+	auditRec := &models.LeavePolicyAuditLog{
+		ID:         fmt.Sprintf("LPA-%d", now.UnixNano()),
+		PolicyID:   policy.ID,
+		PolicyName: policy.PolicyName,
+		Action:     action,
+		ActorID:    actorID,
+		ActorName:  actorName,
+		Snapshot:   policy,
+		Timestamp:  now,
+	}
+	_, _ = r.client.Collection(leavePolicyAuditLogsColl).Doc(auditRec.ID).Set(ctx, auditRec)
+	cp := *policy
+	return &cp, nil
+}
+
+func (r *FirestoreDispatchRepository) DeleteLeavePolicy(ctx context.Context, id, actorID, actorName string) error {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return fmt.Errorf("leave policy id is required")
+	}
+	if _, err := r.client.Collection(leavePoliciesColl).Doc(id).Delete(ctx); err != nil {
+		return fmt.Errorf("delete leave policy %s: %w", id, err)
+	}
+	now := time.Now().UTC()
+	auditRec := &models.LeavePolicyAuditLog{
+		ID:        fmt.Sprintf("LPA-%d", now.UnixNano()),
+		PolicyID:  id,
+		Action:    "delete",
+		ActorID:   actorID,
+		ActorName: actorName,
+		Timestamp: now,
+	}
+	_, _ = r.client.Collection(leavePolicyAuditLogsColl).Doc(auditRec.ID).Set(ctx, auditRec)
+	return nil
+}
+
+func (r *FirestoreDispatchRepository) ListLeavePolicyAuditLogs(ctx context.Context, limit int) ([]*models.LeavePolicyAuditLog, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	iter := r.client.Collection(leavePolicyAuditLogsColl).Documents(ctx)
+	defer iter.Stop()
+	var out []*models.LeavePolicyAuditLog
+	for {
+		doc, err := iter.Next()
+		if err == iterator.Done {
+			break
+		}
+		if err != nil {
+			return out, fmt.Errorf("list leave policy audit logs: %w", err)
+		}
+		var rec models.LeavePolicyAuditLog
+		if err := doc.DataTo(&rec); err != nil {
+			continue
+		}
+		rec.ID = doc.Ref.ID
+		out = append(out, &rec)
+	}
+	if len(out) > limit {
+		out = out[len(out)-limit:]
+	}
+	return out, nil
+}
+
+func (r *FirestoreDispatchRepository) EscalateOverdueProofTimeOffRequests(ctx context.Context, now time.Time) ([]*models.TimeOffRequest, error) {
+	nowUTC := now.UTC()
+	iter := r.client.Collection(r.timeOffColl).
+		Where("proofStatus", "==", "pending_upload").
+		Documents(ctx)
+	defer iter.Stop()
+
+	var escalated []*models.TimeOffRequest
+	for {
+		doc, err := iter.Next()
+		if err == iterator.Done {
+			break
+		}
+		if err != nil {
+			return escalated, fmt.Errorf("iterate overdue proof time off requests: %w", err)
+		}
+		var rec models.TimeOffRequest
+		if err := doc.DataTo(&rec); err != nil {
+			continue
+		}
+		rec.ID = doc.Ref.ID
+		if !rec.ProofRequired || rec.ProofDeadline == nil || rec.ProofDeadline.After(nowUTC) {
+			continue
+		}
+		if rec.Status == models.TimeOffStatusApproved || rec.Status == models.TimeOffStatusRejected || rec.Status == models.TimeOffStatusCancelled {
+			continue
+		}
+		rec.ProofStatus = "overdue"
+		rec.Status = models.TimeOffStatusOnHold
+		t := nowUTC
+		rec.HoldAt = &t
+		rec.HoldByName = "AI Policy Proof Monitor (24h SLA)"
+		rec.HoldReason = "Supporting proof document was not submitted within 24 hours; escalated to human review."
+		rec.AutoApproveDeadline = nil
+		rec.PreApprovedAt = nil
+		rec.UpdatedAt = nowUTC
+		if _, err := doc.Ref.Set(ctx, rec); err == nil {
+			cp := rec
+			escalated = append(escalated, &cp)
+		}
+	}
+	return escalated, nil
+}
+
+func (m *MemoryDispatchRepository) ListLeavePolicies(ctx context.Context) ([]*models.LeavePolicy, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]*models.LeavePolicy, 0, len(m.leavePolicies))
+	for _, p := range m.leavePolicies {
+		if p != nil {
+			cp := *p
+			out = append(out, &cp)
+		}
+	}
+	return out, nil
+}
+
+func (m *MemoryDispatchRepository) SaveLeavePolicy(ctx context.Context, policy *models.LeavePolicy, actorID, actorName string) (*models.LeavePolicy, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if policy == nil {
+		return nil, fmt.Errorf("leave policy is required")
+	}
+	now := time.Now().UTC()
+	action := "update"
+	if strings.TrimSpace(policy.ID) == "" {
+		policy.ID = fmt.Sprintf("LP-%d", now.UnixNano())
+		action = "create"
+	}
+	if strings.TrimSpace(policy.ApplyToRole) == "" {
+		policy.ApplyToRole = "ALL"
+	}
+	if strings.TrimSpace(policy.ActionOnDefault) == "" {
+		policy.ActionOnDefault = "BLOCK_OR_ESCALATE"
+	}
+	cp := *policy
+	cp.UpdatedBy = actorName
+	cp.UpdatedAt = now
+	m.leavePolicies[cp.ID] = &cp
+
+	snap := cp
+	m.leavePolicyAuditLogs = append([]*models.LeavePolicyAuditLog{{
+		ID:         fmt.Sprintf("LPA-%d", now.UnixNano()),
+		PolicyID:   cp.ID,
+		PolicyName: cp.PolicyName,
+		Action:     action,
+		ActorID:    actorID,
+		ActorName:  actorName,
+		Snapshot:   &snap,
+		Timestamp:  now,
+	}}, m.leavePolicyAuditLogs...)
+	res := cp
+	return &res, nil
+}
+
+func (m *MemoryDispatchRepository) DeleteLeavePolicy(ctx context.Context, id, actorID, actorName string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return fmt.Errorf("leave policy id is required")
+	}
+	delete(m.leavePolicies, id)
+	now := time.Now().UTC()
+	m.leavePolicyAuditLogs = append([]*models.LeavePolicyAuditLog{{
+		ID:        fmt.Sprintf("LPA-%d", now.UnixNano()),
+		PolicyID:  id,
+		Action:    "delete",
+		ActorID:   actorID,
+		ActorName: actorName,
+		Timestamp: now,
+	}}, m.leavePolicyAuditLogs...)
+	return nil
+}
+
+func (m *MemoryDispatchRepository) ListLeavePolicyAuditLogs(ctx context.Context, limit int) ([]*models.LeavePolicyAuditLog, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if limit <= 0 || limit > len(m.leavePolicyAuditLogs) {
+		limit = len(m.leavePolicyAuditLogs)
+	}
+	out := make([]*models.LeavePolicyAuditLog, 0, limit)
+	for i := 0; i < limit; i++ {
+		cp := *m.leavePolicyAuditLogs[i]
+		out = append(out, &cp)
+	}
+	return out, nil
+}
+
+func (m *MemoryDispatchRepository) EscalateOverdueProofTimeOffRequests(ctx context.Context, now time.Time) ([]*models.TimeOffRequest, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	nowUTC := now.UTC()
+	var escalated []*models.TimeOffRequest
+	for _, rec := range m.timeOffRequests {
+		if rec == nil || !rec.ProofRequired || rec.ProofStatus != "pending_upload" {
+			continue
+		}
+		if rec.ProofDeadline == nil || rec.ProofDeadline.After(nowUTC) {
+			continue
+		}
+		if rec.Status == models.TimeOffStatusApproved || rec.Status == models.TimeOffStatusRejected || rec.Status == models.TimeOffStatusCancelled {
+			continue
+		}
+		rec.ProofStatus = "overdue"
+		rec.Status = models.TimeOffStatusOnHold
+		t := nowUTC
+		rec.HoldAt = &t
+		rec.HoldByName = "AI Policy Proof Monitor (24h SLA)"
+		rec.HoldReason = "Supporting proof document was not submitted within 24 hours; escalated to human review."
+		rec.AutoApproveDeadline = nil
+		rec.PreApprovedAt = nil
+		rec.UpdatedAt = nowUTC
+		cp := *rec
+		escalated = append(escalated, &cp)
+	}
+	return escalated, nil
+}
